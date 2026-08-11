@@ -1,0 +1,33 @@
+# 衍生資料：跑 python src/跑全部.py 加 notebooks 01–04 就會重建，不進版控
+data/processed/
+
+# 中途產物同上。用 /* 而不是 /，目錄本身才不會被忽略——
+# git 一旦忽略整個目錄，底下的檔案就再也用 ! 救不回來了。
+data/interim/*
+!data/interim/.gitkeep
+
+# 這兩個是例外，它們不是計算產物，是從官方 PDF 抽出來的參考資料。
+# PDF 太大不進版控，所以把抽取結果放進來，讓整條鏈的起點是純資料檔：
+# 拿到這個專案的人不需要 PDF 也跑得完。
+# 只有要重新抽取（改了 src/建立代碼對照表.py）才需要下載 PDF，來源見 README。
+!data/interim/代碼對照表.csv
+!data/interim/變數清單.csv
+
+# 官方 PDF：檔案大，而且可以從 README 記的來源重新下載
+docs/**/*.pdf
+
+# Python 雜項
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+
+# 改版之後封存的舊分析（2026-08-10 起不維護，留在本機不對外）
+notebooks/_舊版/
+reports/figures/_舊版/
+
+# 官方報告的純文字抽取檔（1 MB，來源見 README，需要的人自己下載 PDF）
+docs/*.txt
+
+# 舊研究設計的地圖，內容已被 2026-08-10 改版取代，留在本機不對外
+分析骨架.md
