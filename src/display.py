@@ -18,6 +18,7 @@
 - **不是每個點都標數字**——只標絕對值最大的幾個，其餘交給 notebook 裡的完整表格
 """
 
+import json
 import sys
 from pathlib import Path
 
@@ -28,11 +29,57 @@ from matplotlib.lines import Line2D
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.dataset import value_labels                     # noqa: E402
 
-plt.rcParams["font.sans-serif"] = ["Microsoft JhengHei"]
-plt.rcParams["axes.unicode_minus"] = False
+# --- 色票 -----------------------------------------------------------------
+# `chart_palette.json` 是**產生物**，正本在網站的 `scripts/palette-config.mjs`。
+# 重新產生：在 portfolio-site 底下跑 `node scripts/export-chart-palette.mjs`。
+#
+# **這裡不准寫死任何色碼。** 寫死一個就等於多一份正本，而網站的配色閘門
+# （verify-palette.mjs）會在某次換色之後抓到圖上的舊色碼，紅在一個看起來與
+# 換色無關的地方。色票只有一份，這支從檔案讀。
+_色檔 = Path(__file__).resolve().parent / "chart_palette.json"
+if not _色檔.exists():
+    raise FileNotFoundError(
+        f"找不到 {_色檔.name}。在 portfolio-site 底下跑 "
+        "`node scripts/export-chart-palette.mjs` 產生它。"
+    )
+色 = json.loads(_色檔.read_text(encoding="utf-8"))
 
-深, 淺 = "#1A365D", "#7FA8D4"        # 同色相兩階，已過 dataviz 的 ordinal 六項檢查
-灰, 墨 = "#B8BFC8", "#374151"
+背景 = 色["背景"]
+格線 = 色["格線"]
+次文 = 色["次要文字"]
+墨 = 色["主要文字"]           # 深色主題下「墨」是亮的：底黑字白
+灰 = 格線
+
+# 跨不跨 0 是**順序**不是類別，所以取連續色帶的兩階，不用兩個類別色——
+# 藍配米黃在讀者眼裡是「兩種東西」，那會蓋掉「有多確定」這層意思。
+# 深色底下「突出」等於「亮」，所以確定的那階取最亮，跨 0 的退一階。
+#
+# **兩階都要過 3.0 對比**（WCAG 1.4.11，理解內容所必需的圖形物件）。
+# 2026-08-12 實測：暗階全部不合格——`#5c4e68` 只有 2.34、`#483a45` 1.68。
+# 白名單裡沒有任何色能同時「比類別色暗」又「過 3.0」，所以順序方向改成
+# 「亮＝確定、次亮＝跨 0」，而不是原本想的「亮＝確定、暗＝跨 0」。
+#
+# 也試過「藍配中性灰」（灰＝沒有訊號，語意更準），**被色盲檢查否決**：
+# protan 0.064／deutan 0.087／tritan 0.098，三種全部低於 0.10 的門檻。
+# 現在這組是 protan 0.244／deutan 0.232／tritan 0.234，三種都分得開。
+深 = 色["連續色帶"][3]         # 區間沒跨過 0：方向確定，站到前面（對比 14.20）
+淺 = 色["連續色帶"][2]         # 區間跨過 0：分不出方向，退一階（對比 6.34）
+
+plt.rcParams.update({
+    "font.sans-serif": ["Microsoft JhengHei"],
+    "axes.unicode_minus": False,
+    # 深色主題要整組換掉。matplotlib 預設把刻度與標籤畫成黑色，在 #20131d 上
+    # 等於看不見——而且它不會報錯，只會交出一張缺字的圖。
+    "figure.facecolor": 背景,
+    "axes.facecolor": 背景,
+    "savefig.facecolor": 背景,
+    "text.color": 墨,
+    "axes.labelcolor": 墨,
+    "axes.edgecolor": 格線,
+    "xtick.color": 次文,
+    "ytick.color": 次文,
+    "grid.color": 格線,
+})
 
 欄名 = {"purp5": "來臺目的", "type": "行程安排", "age7": "年齡", "occup12": "職業",
        "resid6": "住哪裡", "income": "年收入", "educ": "學歷", "freq4": "來臺次數",
@@ -80,6 +127,20 @@ for _s in ["s11", "s12", "s13", "s14", "s21", "s22", "s23",
            "s31", "s32", "s33", "s34", "sall", "ts"]:
     SHORT[_s] = {1: "非常不滿意", 2: "不滿意", 3: "普通及以下", 4: "滿意", 5: "非常滿意"}
 
+# 08 的十四個消費欄。**這一組原本沒登記**，所以圖上印的是 `money1_pp_usd_有`
+# 這種原始代碼——違反本專案「圖上的標籤一律中文」那條規則，2026-08-12 補上。
+# 短名取自官方《113年問卷欄位說明》，對照見 data/interim/資料字典.csv：
+#   pmoney 預付金額／money1 旅館內支出費／money2 旅館外餐飲費／money3 在臺境內交通費
+#   money4 娛樂費／money5 雜費／money6 購物費
+# 用短名而不是官方全名，是為了跟 README 的表格同一套字——圖跟文對不起來，
+# 讀者會以為是兩件事。
+_消費短名 = {"pmoney_usd": "行前預付", "money1_pp_usd": "旅館內", "money2_pp_usd": "餐飲",
+            "money3_pp_usd": "交通", "money4_pp_usd": "娛樂", "money5_pp_usd": "雜費",
+            "money6_pp_usd": "購物"}
+for _c, _短 in _消費短名.items():
+    欄名[f"{_c}_有"] = f"{_短}　有沒有花這一項"
+    欄名[f"{_c}_log"] = f"{_短}　花了的話花多少"
+
 # 合併欄要去哪一欄查官方標籤
 原欄 = {"purp5": "purp1", "age7": "age", "occup12": "occup"}
 
@@ -114,6 +175,9 @@ def 拆解(idx):
 
 def 邊際效果圖(表, 標題, 副標, 存檔, 單位="「獨自旅行」的機率變化（百分點）",
               連續變數說明=None):
+    # 副標傳 None 就只印標題。**網站用的圖一律不帶副標**（使用者 2026-08-12 定案：
+    # 圖只有標題，敘述與結論寫在文章裡）——同一張圖配不同的文，說明留在圖上會打架。
+    # notebook 仍然傳副標，那是給讀 repo 的人看的工作文件，不是對外呈現。
     """點加區間圖。表要有「邊際效果」「下界」「上界」三欄，索引是 logit 的係數名。"""
     d = 表.copy()
     d.columns = ["邊際效果", "下界", "上界"]
@@ -139,7 +203,7 @@ def 邊際效果圖(表, 標題, 副標, 存檔, 單位="「獨自旅行」的�
         列.append(("標題", v))
 
     fig, ax = plt.subplots(figsize=(11.5, 0.27 * len(列) + 2.0))
-    ax.axvline(0, color="#6B7280", lw=1.0, zorder=1)
+    ax.axvline(0, color=次文, lw=1.0, zorder=1)
 
     ticks, labels = [], []
     for i, (種類, key) in enumerate(列):
@@ -156,7 +220,7 @@ def 邊際效果圖(表, 標題, 副標, 存檔, 單位="「獨自旅行」的�
         ax.plot([r["下界"], r["上界"]], [i, i], color=c, lw=2.0,
                 solid_capstyle="round", zorder=2)
         ax.plot(r["邊際效果"], i, "o", color=c, ms=8, zorder=3,
-                markeredgecolor="white", markeredgewidth=1.5)
+                markeredgecolor=背景, markeredgewidth=1.5)
         labels.append(r["類別"])
 
     ax.set_yticks(ticks)
@@ -185,9 +249,11 @@ def 邊際效果圖(表, 標題, 副標, 存檔, 單位="「獨自旅行」的�
                        Line2D([], [], color=淺, lw=2, marker="o", ms=7,
                               label="區間跨過 0（分不出方向）")],
               loc="lower right", frameon=False, fontsize=9.5)
-    ax.set_title(f"{標題}\n{副標}", fontsize=13.5, loc="left", pad=16)
+    ax.set_title(f"{標題}\n{副標}" if 副標 else 標題, fontsize=13.5, loc="left", pad=16)
     fig.tight_layout()
-    fig.savefig(存檔, dpi=150, bbox_inches="tight", facecolor="white")
+    # facecolor 給 背景 而不是留白：使用者 2026-08-12 拍板「圖自己畫上不透明底」。
+    # 透明 PNG 躺在網站的背景場上，星點會從長條圖中間穿過去。
+    fig.savefig(存檔, dpi=150, bbox_inches="tight", facecolor=背景)
     return fig
 
 
@@ -202,7 +268,9 @@ def 對照圖(表們, 標題, 副標, 存檔, 只看=None,
     `只看` 給一份變數清單時，只畫那幾個（控制變數的係數不重複畫，05 已經有了）。
     """
     名字 = list(表們)
-    階 = [淺, 深] if len(名字) == 2 else [深] * len(名字)
+    # 這裡兩條線是**兩個模型**（兩個類別），不是「有多確定」的順序，所以用類別色。
+    # 邊際效果圖那邊的深／淺是順序，用的是連續色帶——兩者刻意不同套，別對調。
+    階 = list(色["類別色"]) if len(名字) == 2 else [深] * len(名字)
 
     整理 = {}
     for 名 in 名字:
@@ -217,7 +285,7 @@ def 對照圖(表們, 標題, 副標, 存檔, 只看=None,
 
     高 = len(序) * len(名字) * 0.42 + 2.4
     fig, ax = plt.subplots(figsize=(10.5, 高))
-    ax.axvline(0, color="#6B7280", lw=1.0, zorder=1)
+    ax.axvline(0, color=次文, lw=1.0, zorder=1)
 
     ticks, labels = [], []
     y = 0
@@ -228,7 +296,7 @@ def 對照圖(表們, 標題, 副標, 存檔, 只看=None,
             ax.plot([r["下界"], r["上界"]], [y, y], color=c, lw=2.4,
                     solid_capstyle="round", zorder=2)
             ax.plot(r["邊際效果"], y, "o", color=c, ms=9, zorder=3,
-                    markeredgecolor="white", markeredgewidth=1.5)
+                    markeredgecolor=背景, markeredgewidth=1.5)
             ax.annotate(f"{r['邊際效果']:+.2f}",
                         (r["上界"] if r["邊際效果"] > 0 else r["下界"], y),
                         xytext=(7 if r["邊際效果"] > 0 else -7, 0),
@@ -255,9 +323,11 @@ def 對照圖(表們, 標題, 副標, 存檔, 只看=None,
     ax.legend(handles=[Line2D([], [], color=階[j], lw=2.4, marker="o", ms=8, label=名)
                        for j, 名 in enumerate(名字)],
               loc="lower right", frameon=False, fontsize=10)
-    ax.set_title(f"{標題}\n{副標}", fontsize=13.5, loc="left", pad=16)
+    ax.set_title(f"{標題}\n{副標}" if 副標 else 標題, fontsize=13.5, loc="left", pad=16)
     fig.tight_layout()
-    fig.savefig(存檔, dpi=150, bbox_inches="tight", facecolor="white")
+    # facecolor 給 背景 而不是留白：使用者 2026-08-12 拍板「圖自己畫上不透明底」。
+    # 透明 PNG 躺在網站的背景場上，星點會從長條圖中間穿過去。
+    fig.savefig(存檔, dpi=150, bbox_inches="tight", facecolor=背景)
     return fig
 
 
@@ -278,6 +348,56 @@ def 中文化(表, 連續變數說明=None):
     return d.round(2)
 
 
+def 色票自我檢查():
+    """三項：色票讀得到、用到的色都在白名單上、程式碼裡沒有寫死的色碼。
+
+    第三項是這一組裡唯一擋得住「下次有人順手加一個顏色」的東西。少了它，
+    整套「色票只有一份」的機制可以被一行 `color="#ff0000"` 繞過去，而且
+    要等到某次網站換色、閘門紅在一張圖上，才會有人發現。
+    """
+    import re
+
+    白名單 = {h.lower() for h in 色["閘門"]["白名單"]}
+    for 名, v in [("背景", 背景), ("格線", 格線), ("次要文字", 次文),
+                  ("主要文字", 墨), ("確定階", 深), ("跨0階", 淺)]:
+        assert v.lower() in 白名單, f"{名}＝{v} 不在閘門白名單上，圖一進站就會被擋"
+    for v in 色["類別色"]:
+        assert v.lower() in 白名單, f"類別色 {v} 不在白名單上"
+
+    # 資料標記的對比。配色閘門只驗「色碼在不在白名單」，**不驗它們之間的對比**——
+    # 所以一組全部合法卻互相看不見的顏色，閘門是綠的。2026-08-12 真的踩到：
+    # 原本挑的跨 0 階 `#5c4e68` 只有 2.34，那些線在圖上幾乎看不見。
+    def 相對亮度(hex色):
+        通道 = [int(hex色[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        線性 = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in 通道]
+        return 0.2126 * 線性[0] + 0.7152 * 線性[1] + 0.0722 * 線性[2]
+
+    def 對比(前, 後):
+        a, b = sorted([相對亮度(前), 相對亮度(後)], reverse=True)
+        return (a + 0.05) / (b + 0.05)
+
+    # 3.0 是 WCAG 1.4.11：理解內容所必需的圖形物件。格線與面板底不在內——
+    # 它們是裝飾，把資訊拿掉也讀得懂。
+    for 名, v, 門檻 in [("主要標註文字", 墨, 4.5), ("次要標註文字", 次文, 4.5),
+                       ("確定階", 深, 3.0), ("跨0階", 淺, 3.0),
+                       ("類別色1", 色["類別色"][0], 3.0), ("類別色2", 色["類別色"][1], 3.0)]:
+        r = 對比(v, 背景)
+        assert r >= 門檻, (
+            f"{名}（{v}）在圖表底色上的對比只有 {r:.2f}，低於 {門檻}——"
+            "讀者會看不見它。白名單過得了不代表看得見，閘門不驗這一項。"
+        )
+
+    原始碼 = Path(__file__).read_text(encoding="utf-8")
+    # 排除這支檢查自己那行示範用的字串，其餘一律不准出現色碼
+    寫死 = [m for m in re.findall(r'"#[0-9a-fA-F]{3,8}"', 原始碼)
+            if m != '"#ff0000"']
+    assert not 寫死, (
+        f"display.py 裡出現寫死的色碼 {寫死}——色票的正本只有 "
+        "portfolio-site/scripts/palette-config.mjs 一份，這裡要從 chart_palette.json 讀"
+    )
+    print(f"色票自我檢查通過：{len(白名單)} 色白名單、六個角色都在上面、程式碼零寫死色碼")
+
+
 def self_check():
     """兩項：長標籤有被縮短、代碼查得到中文。"""
     assert 類別標籤("type", 5) == "全部自理，完全沒找旅行社"
@@ -285,6 +405,10 @@ def self_check():
     assert 類別標籤("purp5", 2) == "業務"
     assert 類別標籤("occup12", 2) == "專業人員", "合併欄要能查到原欄的官方標籤"
     assert 類別標籤("resid6", "東南亞") == "東南亞", "文字類別要原樣回傳"
+    # 08 的消費欄一度沒登記，圖上印出 `money1_pp_usd_有` 這種代碼。守起來，
+    # 因為它不會報錯——圖照樣畫得出來，只是給人看的那一面是壞的。
+    assert 欄名.get("money6_pp_usd_log", "").startswith("購物"), "消費欄沒有中文名，圖會印出原始代碼"
+    assert "pmoney_usd_有" in 欄名 and "money5_pp_usd_log" in 欄名, "十四個消費欄要全部登記"
     # 連續變數沒有對照組。經過 CSV 來回之後 None 會變成 NaN，而 `if NaN` 是 True，
     # 標題就會印出「（對照組：nan）」——實際踩過，所以守起來。
     import numpy as np
@@ -297,4 +421,5 @@ def self_check():
 
 
 if __name__ == "__main__":
+    色票自我檢查()
     self_check()
